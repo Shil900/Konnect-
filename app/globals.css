@@ -1,0 +1,298 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+body {
+  background: #faf9f5;
+  color: #1a1a1a;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+/* ------------------------------------------------------------------ */
+/* Nav sidebar cascade -- each link fades/slides in in sequence rather  */
+/* than all popping in at once. Nav.tsx sets a per-item                */
+/* `--nav-delay` custom property (index * 35ms) so this one rule        */
+/* staggers the whole list without needing a unique class per item.     */
+/* ------------------------------------------------------------------ */
+@keyframes navCascadeIn {
+  from {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.nav-cascade-item {
+  opacity: 0;
+  animation: navCascadeIn 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation-delay: var(--nav-delay, 0ms);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nav-cascade-item {
+    animation: none;
+    opacity: 1;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* In-meeting reactions -- a tapped emoji floats up and fades out over   */
+/* a video tile (components/MeetingRoom.tsx's ReactionOverlay).          */
+/* ------------------------------------------------------------------ */
+@keyframes floatUp {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-70px) scale(1.3);
+  }
+}
+
+.animate-float-up {
+  animation: floatUp 2s ease-out forwards;
+}
+
+/* ------------------------------------------------------------------ */
+/* Dark mode                                                           */
+/*                                                                     */
+/* Rather than sprinkling `dark:` variants across every component,     */
+/* this overrides the exact gray/white/badge utility classes already   */
+/* used throughout the app, scoped under the `.dark` class that        */
+/* ThemeToggle adds to <html>. A `.dark .bg-white` selector is more    */
+/* specific than Tailwind's own `.bg-white`, so it wins automatically  */
+/* regardless of source order -- new components that reuse these same  */
+/* gray/white utility classes get dark mode "for free".                */
+/* ------------------------------------------------------------------ */
+
+.dark body {
+  background: #0f1115;
+  color: #e5e7eb;
+}
+
+/* Surfaces */
+.dark .bg-white {
+  background-color: #1a1d24;
+}
+.dark .bg-gray-50 {
+  background-color: #14161b;
+}
+.dark .bg-gray-100 {
+  background-color: #22252c;
+}
+.dark .bg-gray-200 {
+  background-color: #2a2e37;
+}
+.dark .bg-black\/0 {
+  background-color: rgba(0, 0, 0, 0);
+}
+
+/* Borders */
+.dark .border-white {
+  border-color: #1a1d24;
+}
+.dark .border-gray-100 {
+  border-color: #22252c;
+}
+.dark .border-gray-200 {
+  border-color: #2c3038;
+}
+.dark .border-gray-300 {
+  border-color: #3a3f4a;
+}
+.dark .divide-gray-100 > :not([hidden]) ~ :not([hidden]) {
+  border-color: #22252c;
+}
+
+/* Text */
+.dark .text-gray-400 {
+  color: #7d8590;
+}
+.dark .text-gray-500 {
+  color: #96a0ac;
+}
+.dark .text-gray-600 {
+  color: #b3bac4;
+}
+.dark .text-gray-700 {
+  color: #cdd2da;
+}
+.dark .text-gray-800 {
+  color: #e9ebef;
+}
+.dark .placeholder\:text-gray-400::placeholder {
+  color: #656d78;
+}
+
+/* Hover states */
+.dark .hover\:bg-gray-50:hover {
+  background-color: #1e2128;
+}
+.dark .hover\:bg-gray-100:hover {
+  background-color: #262a32;
+}
+.dark .hover\:text-gray-600:hover {
+  color: #d1d5db;
+}
+
+/* Accent (brand purple) needs more contrast against a near-black page */
+.dark .text-accent {
+  color: #a996f0;
+}
+
+/* Badges + small accent chips -- solid pastels read too "light" on a
+   dark surface, so these become translucent tints instead. */
+.dark .bg-amber-50 {
+  background-color: rgba(217, 119, 6, 0.16);
+}
+.dark .text-amber-600 {
+  color: #fbbf24;
+}
+.dark .text-amber-800 {
+  color: #fcd34d;
+}
+.dark .hover\:bg-amber-50:hover {
+  background-color: rgba(217, 119, 6, 0.24);
+}
+.dark .hover\:text-amber-600:hover {
+  color: #fbbf24;
+}
+
+.dark .bg-blue-50 {
+  background-color: rgba(59, 130, 246, 0.16);
+}
+.dark .bg-blue-50\/40 {
+  background-color: rgba(59, 130, 246, 0.08);
+}
+.dark .text-blue-700 {
+  color: #93c5fd;
+}
+.dark .hover\:bg-blue-50:hover {
+  background-color: rgba(59, 130, 246, 0.24);
+}
+
+.dark .bg-green-50 {
+  background-color: rgba(34, 197, 94, 0.16);
+}
+.dark .text-green-700 {
+  color: #86efac;
+}
+.dark .hover\:bg-green-50:hover {
+  background-color: rgba(34, 197, 94, 0.24);
+}
+.dark .hover\:text-green-700:hover {
+  color: #86efac;
+}
+
+.dark .bg-pink-50 {
+  background-color: rgba(236, 72, 153, 0.16);
+}
+.dark .text-pink-700 {
+  color: #f9a8d4;
+}
+
+.dark .bg-purple-50 {
+  background-color: rgba(168, 85, 247, 0.16);
+}
+.dark .text-purple-700 {
+  color: #d8b4fe;
+}
+
+.dark .bg-teal-50 {
+  background-color: rgba(20, 184, 166, 0.16);
+}
+.dark .text-teal-700 {
+  color: #5eead4;
+}
+
+.dark .hover\:bg-red-50:hover {
+  background-color: rgba(239, 68, 68, 0.16);
+}
+.dark .text-red-600 {
+  color: #fca5a5;
+}
+.dark .hover\:text-red-600:hover {
+  color: #fca5a5;
+}
+
+/* Form controls -- inputs/selects/textareas don't inherit dark styling
+   automatically since they use literal border/bg-white classes above,
+   but browsers also paint native chrome (like the select arrow) using
+   the color-scheme, so tell them one is available. */
+.dark input,
+.dark select,
+.dark textarea {
+  color-scheme: dark;
+}
+
+/* ------------------------------------------------------------------ */
+/* Compact view (Appearance setting)                                   */
+/*                                                                     */
+/* Same "override the exact utility classes already in use" approach   */
+/* as dark mode above, scoped under `.compact` on <html> (see           */
+/* app/layout.tsx) -- shrinks the padding/gap utilities used throughout */
+/* cards and lists rather than a class-per-component rewrite.          */
+/* ------------------------------------------------------------------ */
+.compact .p-5 {
+  padding: 0.75rem;
+}
+.compact .p-4 {
+  padding: 0.625rem;
+}
+.compact .px-5 {
+  padding-left: 0.75rem;
+  padding-right: 0.75rem;
+}
+.compact .py-4 {
+  padding-top: 0.5rem;
+  padding-bottom: 0.5rem;
+}
+.compact .gap-4 {
+  gap: 0.5rem;
+}
+.compact .gap-3 {
+  gap: 0.4rem;
+}
+.compact .mb-4 {
+  margin-bottom: 0.5rem;
+}
+.compact .rounded-2xl {
+  border-radius: 0.85rem;
+}
+
+/* ------------------------------------------------------------------ */
+/* High contrast (Accessibility setting)                                */
+/*                                                                     */
+/* Strengthens borders and darkens/lightens muted text so nothing      */
+/* relies on subtle gray-on-gray/gray-on-white contrast. Scoped under   */
+/* `.high-contrast` on <html>.                                         */
+/* ------------------------------------------------------------------ */
+.high-contrast .border-gray-100,
+.high-contrast .border-gray-200 {
+  border-color: #000;
+  border-width: 1.5px;
+}
+.high-contrast .text-gray-400,
+.high-contrast .text-gray-500 {
+  color: #3f3f3f;
+}
+.high-contrast .text-gray-600,
+.high-contrast .text-gray-700 {
+  color: #000;
+}
+.high-contrast.dark .border-gray-100,
+.high-contrast.dark .border-gray-200 {
+  border-color: #fff;
+}
+.high-contrast.dark .text-gray-400,
+.high-contrast.dark .text-gray-500 {
+  color: #d8dbe0;
+}
+.high-contrast.dark .text-gray-600,
+.high-contrast.dark .text-gray-700 {
+  color: #fff;
+}

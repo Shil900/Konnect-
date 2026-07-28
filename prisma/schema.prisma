@@ -1,0 +1,872 @@
+// Moved off SQLite (the zero-setup local default) onto Postgres for
+// production -- see POSTGRES_MIGRATION.md for the one-time setup steps.
+// DATABASE_URL now needs a real postgresql:// connection string.
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// Holds a not-yet-created account's details plus a 6-digit code while
+// they verify their @kengen.co.ke email address -- see
+// /api/register (issues the code) and /api/register/verify (checks it
+// and actually creates the User). Nothing here becomes a real account
+// until the code is confirmed, so a typo'd/unreachable email never
+// leaves behind a phantom user record. @unique on email means
+// requesting a new code just overwrites the pending one instead of
+// piling up rows.
+model PendingRegistration {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  name      String
+  title     String?
+  team      String?
+  code      String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+}
+
+model User {
+  id            String         @id @default(cuid())
+  email         String         @unique
+  name          String
+  title         String?
+  team          String?        // department, e.g. "Geothermal Development"
+  bio           String?
+  avatarInitials String?
+  avatarUrl     String?
+  isAdmin       Boolean        @default(false)
+  createdAt     DateTime       @default(now())
+
+  // Employee directory fields
+  staffNumber    String?  @unique
+  station        String?  // power station / work location, e.g. "Olkaria"
+  phone          String?
+  skills         String?  // comma-separated, e.g. "SCADA, Turbine Vibration Analysis"
+  certifications String?  // comma-separated
+
+  // Celebrations -- birthdays and work anniversaries. Only month/day of
+  // dateOfBirth is ever shown anywhere (never the year), same spirit as
+  // most HR systems; hireDate powers "N years at KenGen" anniversaries.
+  dateOfBirth   DateTime?
+  hireDate      DateTime?
+  // Last calendar day this person's birthday/anniversary shoutout was
+  // sent -- prevents notifying twice if the daily sweep runs more than
+  // once on the same day (see lib/celebrationScheduler.ts).
+  celebrationNotifiedOn DateTime?
+
+  // Used only for affinity-group eligibility (e.g. Y-GEN's under-33 cutoff
+  // via dateOfBirth, Blue/Pink Energy's gender restriction) -- same
+  // admin/seed-managed pattern as dateOfBirth/hireDate above, not a
+  // self-service profile field.
+  gender        String? // "male" | "female"
+
+  supervisorId  String?
+  supervisor    User?    @relation("supervisor", fields: [supervisorId], references: [id])
+  reports       User[]   @relation("supervisor")
+
+  // -------------------------------------------------------------------
+  // App settings (/settings). Every field below is a real, working
+  // preference read/written by /api/settings and applied where it's
+  // meaningful (see app/layout.tsx for the server-rendered ones) -- none
+  // of this is decorative. Grouped to match the settings page's own
+  // section layout.
+  // -------------------------------------------------------------------
+
+  // Privacy
+  contactVisibility   String  @default("everyone") // everyone | department | nobody -- gates phone/email on Directory & profile
+  onlineStatusVisible Boolean @default(true)        // false hides you from PresenceDot/online-users everywhere
+  readReceiptsEnabled Boolean @default(true)        // false stops your read receipts from being sent/shown in DMs
+
+  // Notification preferences -- each gates whether notifyUser()/notifyUsers()
+  // actually creates+pushes that notification type for this person (see
+  // lib/notify.ts). pushNotifications/emailNotifications are the two master
+  // switches (in-app push and, if SMTP is configured, email); the rest are
+  // per-category toggles under those.
+  pushNotifications        Boolean @default(true)
+  emailNotifications       Boolean @default(true)
+  notifyMeetingReminders   Boolean @default(true)
+  notifyCommunityActivity  Boolean @default(true) // group joins/adds/role changes
+  notifyMentions           Boolean @default(true)
+  notifyCommentsReplies    Boolean @default(true)
+  notifyLikesReactions     Boolean @default(true)
+  notifyNewsAnnouncements  Boolean @default(true) // emergency/admin broadcasts, celebrations
+  notifyEventReminders     Boolean @default(true)
+
+  // Appearance -- dark/light itself stays the existing localStorage-based
+  // ThemeToggle mechanism (untouched); themePreference here is the
+  // cross-device source of truth the settings page writes to and
+  // ThemeToggle syncs from on load, so a preference set on one device
+  // shows up on another. fontSize/compactView/accentColor are applied
+  // server-side in app/layout.tsx.
+  themePreference String  @default("system") // light | dark | system
+  fontSize        String  @default("medium")  // small | medium | large
+  compactView     Boolean @default(false)
+  accentColor     String? // optional hex override, e.g. "#3B2E8C"
+
+  // Communication (meeting + chat defaults)
+  cameraDefaultOn          Boolean @default(true)
+  micDefaultOn             Boolean @default(true)
+  autoJoinAudio            Boolean @default(true)
+  defaultMeetingBackground String? // inert -- no virtual-background pipeline exists; stored so the UI has something to show, honestly labeled as such
+  chatEnterToSend          Boolean @default(true) // Enter sends a chat message vs. inserting a newline
+
+  // Language & Region
+  language   String @default("English")
+  timeZone   String @default("Africa/Nairobi")
+  dateFormat String @default("DD/MM/YYYY")
+  timeFormat String @default("24h") // 12h | 24h
+
+  // Accessibility
+  highContrast Boolean @default(false)
+  largerText   Boolean @default(false)
+
+  // Security -- real TOTP 2FA + session invalidation, not cosmetic.
+  twoFactorEnabled Boolean @default(false)
+  twoFactorSecret  String? // base32 otplib secret; only meaningful while twoFactorEnabled
+  // Bumped by "Sign out of all devices" -- embedded in every JWT at sign-in
+  // and compared on every refresh (see lib/auth.ts's jwt callback); a
+  // mismatch means this token was issued before the last sign-out-all and
+  // gets treated as invalid.
+  sessionVersion   Int     @default(0)
+
+  loginEvents      LoginEvent[]
+  trustedDevices   TrustedDevice[]
+  tiktokConnections TikTokConnection[]
+
+  posts         Post[]
+  comments      Comment[]
+  likes         Like[]
+  groupMembers  GroupMember[]
+  groupsCreated Group[]        @relation("groupCreator")
+  notifications Notification[] @relation("recipient")
+  notificationsCaused Notification[] @relation("notificationActor")
+  stories       Story[]
+  savedPosts    SavedPost[]
+  articles      Article[]
+
+  conversations ConversationParticipant[]
+  messages      Message[]
+  hostedMeetings   Meeting[]            @relation("host")
+  meetingSessions  MeetingParticipant[]
+  meetingInvites   MeetingInvite[]
+  meetingChatMessages MeetingChatMessage[]
+  meetingPollVotes    MeetingPollVote[]
+  meetingAuditLogs    MeetingAuditLog[]
+
+  eventsAuthored    Event[]            @relation("eventAuthor")
+  eventAttendance   EventAttendee[]
+  pollVotes         PollVote[]
+  documents         Document[]
+  coursesCreated    Course[]
+  coursesInstructing Course[]           @relation("instructor")
+  courseCompletions CourseCompletion[]
+  certificates      CourseCertificate[]
+  courseProgress    CourseProgress[]
+  ideas             Idea[]
+  ideaVotes         IdeaVote[]
+}
+
+model Post {
+  id        String   @id @default(cuid())
+  content   String
+  kind      String   @default("update") // update | announcement | kudos | poll | event | circular | emergency
+  // Generalized single-attachment fields -- a post can carry one photo,
+  // video, or PDF. mediaType drives how PostInteractions renders it, and
+  // mediaName preserves the original filename for PDFs/circulars where the
+  // URL itself (a random uploads/<uuid>.pdf) isn't a useful label.
+  // "circular" posts are official notices: enforced server-side to require
+  // a PDF attachment and an admin author (see /api/posts POST handler).
+  mediaUrl  String?
+  mediaType String?  // image | video | pdf
+  mediaName String?
+  authorId  String
+  author    User     @relation(fields: [authorId], references: [id])
+  groupId   String?
+  group     Group?   @relation(fields: [groupId], references: [id])
+  createdAt DateTime @default(now())
+
+  comments  Comment[]
+  likes     Like[]
+  savedBy   SavedPost[]
+  poll      Poll?
+}
+
+model Comment {
+  id        String   @id @default(cuid())
+  content   String
+  postId    String
+  post      Post     @relation(fields: [postId], references: [id])
+  authorId  String
+  author    User     @relation(fields: [authorId], references: [id])
+  createdAt DateTime @default(now())
+}
+
+model Like {
+  id     String @id @default(cuid())
+  postId String
+  post   Post   @relation(fields: [postId], references: [id])
+  userId String
+  user   User   @relation(fields: [userId], references: [id])
+
+  @@unique([postId, userId])
+}
+
+model Group {
+  id          String        @id @default(cuid())
+  name        String
+  kind        String        @default("interest") // department | station | interest | affinity
+  description String?
+  isPublic    Boolean       @default(true)
+  createdAt   DateTime      @default(now())
+
+  // Group creation is admin-only (see /api/groups) -- createdById is
+  // nullable so legacy/seeded groups from before this existed don't need
+  // a backfilled owner.
+  createdById String?
+  createdBy   User?         @relation("groupCreator", fields: [createdById], references: [id])
+
+  // Eligibility for self-service joining -- e.g. Y-GEN is "under 33"
+  // (maxAge: 33), Blue/Pink Energy are gender-restricted. All optional;
+  // a group with none of these set is open to everyone (self-join, no
+  // restriction). An admin can still add anyone directly regardless of
+  // these, since that's an explicit override, not a loophole.
+  minAge             Int?
+  maxAge             Int?
+  genderRestriction  String? // "male" | "female"
+
+  posts       Post[]
+  members     GroupMember[]
+  events      Event[]
+  documents   Document[]
+  meetings    Meeting[]
+}
+
+model GroupMember {
+  id      String @id @default(cuid())
+  groupId String
+  group   Group  @relation(fields: [groupId], references: [id])
+  userId  String
+  user    User   @relation(fields: [userId], references: [id])
+  role    String @default("member") // member | leader -- leaders are assigned by an admin
+
+  @@unique([groupId, userId])
+}
+
+model Notification {
+  id          String   @id @default(cuid())
+  recipientId String
+  recipient   User     @relation("recipient", fields: [recipientId], references: [id])
+  // Who caused this notification, if anyone did (a person, not the system)
+  // -- lets the UI show an avatar/name instead of just an icon. Null for
+  // system-generated ones (birthdays, reminders, broadcasts with no single
+  // actor).
+  actorId     String?
+  actor       User?    @relation("notificationActor", fields: [actorId], references: [id])
+  type        String   // like | comment | mention | announcement | event | group | message | meeting | poll | idea | admin | celebration
+  message     String
+  // Where clicking this notification should take you -- e.g. /posts/abc,
+  // /messages/xyz, /meetings/kgn-123-456. Null means there's nowhere
+  // meaningful to go (e.g. a birthday shoutout).
+  link        String?
+  read        Boolean  @default(false)
+  createdAt   DateTime @default(now())
+}
+
+// Instagram-style ephemeral photo update. Expires 24h after posting --
+// callers should filter on `expiresAt > now` when listing active stories.
+model Story {
+  id        String   @id @default(cuid())
+  authorId  String
+  author    User     @relation(fields: [authorId], references: [id])
+  imageUrl  String
+  caption   String?
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+}
+
+// A post a user has bookmarked to find again later ("Save" on Instagram).
+model SavedPost {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  postId    String
+  post      Post     @relation(fields: [postId], references: [id])
+  createdAt DateTime @default(now())
+
+  @@unique([userId, postId])
+}
+
+// Long-form news & articles -- distinct from short feed Posts. Meant for
+// company news, technical write-ups, and feature stories rather than quick
+// updates.
+model Article {
+  id             String   @id @default(cuid())
+  title          String
+  content        String
+  coverImageUrl  String?
+  category       String?  // Company News | Technical | Safety | CSR | Achievements
+  authorId       String
+  author         User     @relation(fields: [authorId], references: [id])
+  createdAt      DateTime @default(now())
+}
+
+// ---------------------------------------------------------------------
+// Direct messaging. A Conversation is either a 1:1 DM (isGroup false,
+// exactly 2 participants) or a small group chat.
+// ---------------------------------------------------------------------
+model Conversation {
+  id        String   @id @default(cuid())
+  isGroup   Boolean  @default(false)
+  name      String?  // only used for group chats
+  createdAt DateTime @default(now())
+
+  participants ConversationParticipant[]
+  messages     Message[]
+}
+
+model ConversationParticipant {
+  id             String       @id @default(cuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id])
+  userId         String
+  user           User         @relation(fields: [userId], references: [id])
+  joinedAt       DateTime     @default(now())
+  lastReadAt     DateTime     @default(now())
+
+  @@unique([conversationId, userId])
+}
+
+model Message {
+  id             String       @id @default(cuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id])
+  senderId       String
+  sender         User         @relation(fields: [senderId], references: [id])
+  content        String
+  createdAt      DateTime     @default(now())
+}
+
+// ---------------------------------------------------------------------
+// Video meetings. Real peer-to-peer WebRTC between browsers -- signaling
+// (offers/answers/ICE candidates) is relayed through MeetingSignal rows
+// that clients poll, so no separate websocket server is required. This
+// works well for team-sized calls; a browser mesh isn't the right
+// architecture for anything close to a stadium-sized call (that needs a
+// dedicated media server), so keep meetings to normal meeting sizes.
+// ---------------------------------------------------------------------
+model Meeting {
+  id        String    @id @default(cuid())
+  roomCode  String    @unique
+  title     String?
+  hostId    String
+  host      User      @relation("host", fields: [hostId], references: [id])
+  createdAt DateTime  @default(now())
+  endedAt   DateTime?
+
+  // Scheduling -- null scheduledAt means "instant meeting, starts now".
+  // recurrence/seriesId let a scheduling form generate several real
+  // Meeting rows up front (e.g. "weekly for 8 occurrences") sharing a
+  // seriesId, rather than a live RRULE engine.
+  password           String?
+  waitingRoomEnabled Boolean   @default(false)
+  locked             Boolean   @default(false)
+  scheduledAt        DateTime?
+  recurrence         String?   // daily | weekly | monthly
+  recurrenceEndAt    DateTime?
+  seriesId           String?
+  // Who gets invited/notified -- "specific" means whoever has a
+  // MeetingInvite row, "group" broadcasts to every member of inviteGroupId
+  // (e.g. a department-wide meeting).
+  inviteScope        String?   // specific | group
+  inviteGroupId      String?
+  inviteGroup        Group?    @relation(fields: [inviteGroupId], references: [id])
+  // Breakout rooms are just child Meetings -- each is its own mesh call,
+  // pre-populated with MeetingParticipant rows for whoever the host
+  // assigned to it.
+  parentMeetingId    String?
+  parentMeeting      Meeting?  @relation("breakoutRooms", fields: [parentMeetingId], references: [id])
+  breakoutRooms      Meeting[] @relation("breakoutRooms")
+  // Dedupes the "starts in 15 minutes" reminder so a restart of the
+  // server process doesn't re-fire it.
+  reminderSentAt     DateTime?
+
+  participants MeetingParticipant[]
+  signals      MeetingSignal[]
+  invites      MeetingInvite[]
+  chatMessages MeetingChatMessage[]
+  polls        MeetingPoll[]
+  auditLogs    MeetingAuditLog[]
+}
+
+model MeetingParticipant {
+  id        String    @id @default(cuid())
+  meetingId String
+  meeting   Meeting   @relation(fields: [meetingId], references: [id])
+  userId    String
+  user      User      @relation(fields: [userId], references: [id])
+  joinedAt  DateTime  @default(now())
+  leftAt    DateTime?
+  // host | cohost | participant -- the meeting creator is always "host";
+  // assigning a co-host is the only way anyone else gets elevated rights,
+  // same "admin-assigned, never self-appointed" pattern used for group
+  // leaders.
+  role      String    @default("participant")
+  // admitted | waiting | removed -- "waiting" is used when the meeting
+  // has waitingRoomEnabled and the host hasn't let this person in yet;
+  // "removed" is a host kick, kept as history rather than deleted.
+  status    String    @default("admitted")
+}
+
+model MeetingSignal {
+  id        String   @id @default(cuid())
+  meetingId String
+  meeting   Meeting  @relation(fields: [meetingId], references: [id])
+  senderId  String   // who sent this signal
+  targetId  String?  // null = broadcast to everyone in the room (e.g. "join")
+  type      String   // join | offer | answer | ice | leave | control (host actions), reaction, hand-raise
+  payload   String   // JSON-stringified SDP, ICE candidate, or control payload
+  createdAt DateTime @default(now())
+}
+
+// RSVP to a scheduled meeting -- separate from MeetingParticipant because
+// you can respond Accept/Decline/Maybe without ever having joined the
+// actual call yet (or at all, if you decline).
+model MeetingInvite {
+  id        String   @id @default(cuid())
+  meetingId String
+  meeting   Meeting  @relation(fields: [meetingId], references: [id])
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  status    String   @default("pending") // pending | accepted | declined | maybe
+  invitedAt DateTime @default(now())
+
+  @@unique([meetingId, userId])
+}
+
+// In-meeting chat -- distinct from the 1:1/group Message model since this
+// is scoped to a single live call, broadcast over the meeting's own
+// socket room rather than a Conversation.
+model MeetingChatMessage {
+  id        String   @id @default(cuid())
+  meetingId String
+  meeting   Meeting  @relation(fields: [meetingId], references: [id])
+  senderId  String
+  sender    User     @relation(fields: [senderId], references: [id])
+  content   String
+  replyToId String?
+  pinned    Boolean  @default(false)
+  fileUrl   String?
+  fileName  String?
+  fileType  String?
+  createdAt DateTime @default(now())
+}
+
+// Lightweight, ephemeral-in-spirit poll for a live meeting (separate from
+// the feed's Poll model) -- created and voted on entirely within one
+// call, results shown instantly to everyone still in the room.
+model MeetingPoll {
+  id        String    @id @default(cuid())
+  meetingId String
+  meeting   Meeting   @relation(fields: [meetingId], references: [id])
+  question  String
+  createdAt DateTime  @default(now())
+  closedAt  DateTime?
+
+  options MeetingPollOption[]
+}
+
+model MeetingPollOption {
+  id     String @id @default(cuid())
+  pollId String
+  poll   MeetingPoll @relation(fields: [pollId], references: [id])
+  text   String
+
+  votes MeetingPollVote[]
+}
+
+model MeetingPollVote {
+  id        String   @id @default(cuid())
+  optionId  String
+  option    MeetingPollOption @relation(fields: [optionId], references: [id])
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  createdAt DateTime @default(now())
+
+  @@unique([optionId, userId])
+}
+
+// Minimal audit trail for host/co-host actions (lock, mute-all, remove
+// participant, end-for-everyone, assign co-host, etc.) -- not a full
+// security audit system, just an accountable record of who did what.
+model MeetingAuditLog {
+  id        String   @id @default(cuid())
+  meetingId String
+  meeting   Meeting  @relation(fields: [meetingId], references: [id])
+  actorId   String
+  actor     User     @relation(fields: [actorId], references: [id])
+  action    String
+  detail    String?
+  createdAt DateTime @default(now())
+}
+
+// ---------------------------------------------------------------------
+// Events calendar. RSVP status lives on EventAttendee rather than a
+// simple attendee list so "interested" vs. "going" vs. "declined" can be
+// shown separately, same idea as Facebook Events.
+//
+// kind distinguishes official company events (townhalls, trainings --
+// admin-only to post, enforced in /api/events) from celebrations (a
+// birthday lunch, a farewell, a team milestone -- anyone can post one).
+// This is on top of the automatic birthday/work-anniversary entries
+// derived from User.dateOfBirth/hireDate, which aren't Event rows at all.
+// ---------------------------------------------------------------------
+model Event {
+  id          String   @id @default(cuid())
+  title       String
+  description String?
+  location    String?
+  kind        String   @default("event") // event | celebration
+  startAt     DateTime
+  endAt       DateTime?
+  authorId    String
+  author      User     @relation("eventAuthor", fields: [authorId], references: [id])
+  groupId     String?
+  group       Group?   @relation(fields: [groupId], references: [id])
+  createdAt   DateTime @default(now())
+
+  attendees   EventAttendee[]
+}
+
+model EventAttendee {
+  id        String   @id @default(cuid())
+  eventId   String
+  event     Event    @relation(fields: [eventId], references: [id])
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  status    String   @default("like") // like | unlike
+  createdAt DateTime @default(now())
+
+  @@unique([eventId, userId])
+}
+
+// ---------------------------------------------------------------------
+// Polls & surveys. A Poll is a 1:1 extension of a Post (kind:"poll") --
+// the post itself carries the question as its content; Poll just adds
+// the structured options/votes on top. One vote per person per poll is
+// enforced in the API route (by checking all of a poll's options, not
+// just @@unique per option), so switching your vote means moving it
+// rather than adding a second one.
+// ---------------------------------------------------------------------
+model Poll {
+  id        String   @id @default(cuid())
+  postId    String   @unique
+  post      Post     @relation(fields: [postId], references: [id])
+  createdAt DateTime @default(now())
+
+  options   PollOption[]
+}
+
+model PollOption {
+  id     String @id @default(cuid())
+  pollId String
+  poll   Poll   @relation(fields: [pollId], references: [id])
+  text   String
+
+  votes  PollVote[]
+}
+
+model PollVote {
+  id        String     @id @default(cuid())
+  optionId  String
+  option    PollOption @relation(fields: [optionId], references: [id])
+  userId    String
+  user      User       @relation(fields: [userId], references: [id])
+  createdAt DateTime   @default(now())
+
+  @@unique([optionId, userId])
+}
+
+// ---------------------------------------------------------------------
+// Document sharing -- a lightweight library on top of the same local
+// filesystem upload used for post/story media (see /api/upload). Kept
+// separate from Post so documents have their own browsable, filterable
+// home instead of scrolling through the feed to find a policy PDF.
+// ---------------------------------------------------------------------
+model Document {
+  id           String   @id @default(cuid())
+  title        String
+  description  String?
+  fileUrl      String
+  fileName     String
+  fileType     String   // pdf | doc | xlsx | image | other
+  category     String?  // Policy | Form | Report | Safety | Template | Other
+  uploadedById String
+  uploadedBy   User     @relation(fields: [uploadedById], references: [id])
+  groupId      String?
+  group        Group?   @relation(fields: [groupId], references: [id])
+  createdAt    DateTime @default(now())
+}
+
+// ---------------------------------------------------------------------
+// Training & e-learning. Deliberately simple -- a Course links out to
+// external content (a doc, video, or LMS URL) rather than hosting course
+// player logic itself, and completion is a single self-reported
+// checkbox rather than quiz/scoring infrastructure.
+// ---------------------------------------------------------------------
+// ---------------------------------------------------------------------
+// Training & e-learning. Course started as a simple "link out + self
+// report" record; this is a full-featured extension of the same model
+// rather than a rewrite, so every original field (title, description,
+// category, contentUrl, durationMins, createdBy) keeps working exactly
+// as before -- everything below is additive.
+//
+// The genuinely nested, variable-shape parts of a course (modules with
+// their materials, the assessment question bank, resource attachments,
+// enrollment target lists) are stored as JSON-encoded String columns
+// rather than as a dozen extra relational tables -- this project's
+// Prisma/SQLite connector version doesn't support the Json column type,
+// so these are manually JSON.stringify()'d on write and parsed back with
+// lib/courseHelpers.ts's asArray() on read. Either way it keeps "add a
+// module" or "add a quiz question" a matter of editing an array
+// client-side instead of juggling foreign keys for content that's never
+// queried/filtered on its own (only ever read as part of the whole
+// course). Fields that ARE filtered/queried on directly (instructor,
+// status, category, schedule dates) stay as real typed columns.
+// ---------------------------------------------------------------------
+model Course {
+  id              String   @id @default(cuid())
+  title           String
+  description     String   // "Detailed Overview"
+  shortDescription String? // one-line summary shown on the course card
+  category        String?  // Technical | Safety | Leadership | ICT | Compliance | Finance | Engineering | Environmental | Customer Service | Procurement
+  department      String?
+  skillLevel      String?  // Beginner | Intermediate | Advanced
+  language        String?  @default("English")
+  contentUrl      String?  // legacy single link -- still supported alongside modules/materials below
+  durationMins    Int?     // legacy single duration field, kept working
+  durationHours   Int?
+  lessonsCount    Int?
+  createdById     String
+  createdBy       User     @relation(fields: [createdById], references: [id])
+  createdAt       DateTime @default(now())
+
+  // Thumbnail/banner
+  thumbnailUrl    String?
+  bannerUrl       String?
+
+  // Instructor -- a real User if they're on the platform, plus override
+  // fields since a course's listed instructor bio/contact can differ from
+  // that person's own profile (e.g. an external trainer).
+  instructorId       String?
+  instructor         User?   @relation("instructor", fields: [instructorId], references: [id])
+  instructorBio      String?
+  instructorDept     String?
+  instructorEmail    String?
+  instructorPhotoUrl String?
+
+  // Course content -- modules/sections, each with an ordered list of
+  // materials: [{ id, title, materials: [{ type, name, url }] }].
+  // Stored as a JSON-encoded String rather than Prisma's Json type --
+  // this project's Prisma/SQLite connector version doesn't support Json
+  // columns, so these are manually JSON.stringify()'d on write and parsed
+  // with lib/courseHelpers.ts's asArray() on read.
+  modules            String?
+  // Top-level "Learning Materials" not tied to a specific module:
+  // [{ type, name, url }] -- type is pdf|doc|xlsx|image|video|audio|zip|
+  // youtube|teams|sharepoint|link
+  learningMaterials  String?
+
+  // Enrollment -- who can access this course.
+  enrollmentScope    String?  @default("everyone") // everyone | departments | stations | teams | managers | trainees
+  enrollmentGroupIds String?  // JSON array of Group ids, used when scope is departments/stations/teams
+
+  // Prerequisites -- other Course ids that must be completed first.
+  prerequisiteCourseIds String? // JSON array of Course ids
+
+  // Schedule
+  availableFrom      DateTime?
+  enrollmentDeadline DateTime?
+  expiryDate         DateTime?
+  liveSessionAt      DateTime?
+
+  // Assessments -- [{ id, type, title, passingMark, attempts,
+  // timeLimitMinutes, randomize, autoGrade, questions: [{ text, options,
+  // correctIndex }] }]. type is quiz|assignment|practical|final_exam.
+  assessments        String?
+
+  // Certificate
+  issueCertificate            Boolean @default(false)
+  certificateName             String?
+  certificateTemplate         String?
+  certificateDigitalSignature Boolean @default(false)
+  certificateQrVerification   Boolean @default(false)
+  certificateNumberPrefix     String?
+
+  // Notifications
+  notifyEmployees       Boolean @default(true)
+  notifyManagers        Boolean @default(false)
+  notifyDeptHeads       Boolean @default(false)
+  remindBeforeDeadline  Boolean @default(false)
+  remindBeforeLive      Boolean @default(false)
+  remindAfterCompletion Boolean @default(false)
+
+  // Discussion
+  discussionBoard  Boolean @default(true)
+  askInstructor    Boolean @default(true)
+  commentsEnabled  Boolean @default(true)
+  questionsEnabled Boolean @default(true)
+
+  // Resources -- [{ type, name, url }], type is sop|policy|manual|
+  // safety_procedure|engineering_drawing
+  resourcesAttached String?
+
+  // Settings
+  status         String  @default("draft") // draft | published | archived
+  featured       Boolean @default(false)
+  allowDownloads Boolean @default(true)
+  mobileFriendly Boolean @default(true)
+  printableNotes Boolean @default(false)
+
+  completions  CourseCompletion[]
+  certificates CourseCertificate[]
+  progress     CourseProgress[]
+}
+
+// "Joined" a course -- created the first time someone opens its detail
+// page (see app/training/[id]/page.tsx). Combined with CourseCompletion,
+// this is what powers the creator-facing progress view: joined-but-not-
+// completed rows are literally "people who started it and haven't
+// finished yet."
+model CourseProgress {
+  id        String   @id @default(cuid())
+  courseId  String
+  course    Course   @relation(fields: [courseId], references: [id])
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  startedAt DateTime @default(now())
+
+  @@unique([courseId, userId])
+}
+
+model CourseCompletion {
+  id          String   @id @default(cuid())
+  courseId    String
+  course      Course   @relation(fields: [courseId], references: [id])
+  userId      String
+  user        User     @relation(fields: [userId], references: [id])
+  completedAt DateTime @default(now())
+
+  @@unique([courseId, userId])
+}
+
+// Issued once per person per course, only when Course.issueCertificate is
+// true -- created automatically the moment someone completes the course
+// (see /api/courses/[id]/complete). certificateNumber is what the QR
+// verification page (/certify/[number]) looks up.
+model CourseCertificate {
+  id                String   @id @default(cuid())
+  courseId          String
+  course            Course   @relation(fields: [courseId], references: [id])
+  userId            String
+  user              User     @relation(fields: [userId], references: [id])
+  certificateNumber String   @unique
+  issuedAt          DateTime @default(now())
+
+  @@unique([courseId, userId])
+}
+
+// ---------------------------------------------------------------------
+// Innovation ideas portal. Status is a plain string progressed manually
+// by an admin (see requireAdmin) rather than a formal workflow engine --
+// submitted -> under_review -> approved/declined -> implemented.
+//
+// Voting is poll-style rather than a plain upvote: each IdeaVote carries a
+// stance (support/neutral/against), one per person per idea, shown as
+// percentage bars just like a real Poll -- so an idea's reception is
+// visible with real participation numbers, not just a single tally.
+// ---------------------------------------------------------------------
+model Idea {
+  id          String   @id @default(cuid())
+  title       String
+  description String
+  category    String?  // Process Improvement | Safety | Technology | Cost Saving | Other
+  status      String   @default("submitted")
+  authorId    String
+  author      User     @relation(fields: [authorId], references: [id])
+  createdAt   DateTime @default(now())
+
+  votes       IdeaVote[]
+}
+
+model IdeaVote {
+  id        String   @id @default(cuid())
+  ideaId    String
+  idea      Idea     @relation(fields: [ideaId], references: [id])
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  stance    String   @default("support") // support | neutral | against
+  createdAt DateTime @default(now())
+
+  @@unique([ideaId, userId])
+}
+
+// ---------------------------------------------------------------------
+// Security: real login history + active devices. Logged best-effort on
+// every successful sign-in (see lib/auth.ts authorize()) -- never blocks
+// sign-in if the write itself fails. `device` is a human-readable label
+// parsed from the User-Agent by lib/deviceParser.ts (e.g. "Chrome on
+// macOS"); since this app has no persistent device-id cookie mechanism,
+// that label is the closest real, honest stand-in for "device" -- two
+// logins from the same browser/OS combo are treated as the same device,
+// which is coarse but genuinely functional (not decorative).
+// ---------------------------------------------------------------------
+model LoginEvent {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  userAgent String?
+  device    String   // parsed label, e.g. "Chrome on macOS"
+  ipAddress String?
+  createdAt DateTime @default(now())
+}
+
+// A device label (see LoginEvent.device) the user has explicitly marked
+// trusted -- separate table rather than a column on LoginEvent because
+// trust is a property of the device, not of any one login.
+model TrustedDevice {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  device    String
+  trustedAt DateTime @default(now())
+
+  @@unique([userId, device])
+}
+
+// ---------------------------------------------------------------------
+// TikTok integration: a single shared connection to the official
+// @kengenkenya account (not a per-employee login -- see lib/tiktok.ts
+// and TIKTOK_SETUP.md). Deliberately just one row: whoever last
+// connected the real KenGen TikTok account via the admin-only OAuth flow
+// is "the" connection, superseding any previous one. accessToken here
+// is short-lived and auto-refreshed (see lib/tiktok.ts) using
+// refreshToken, which is longer-lived but still eventually expires --
+// re-connecting is a manual admin action when that happens, not
+// something the app can recover from on its own.
+// ---------------------------------------------------------------------
+model TikTokConnection {
+  id            String   @id @default(cuid())
+  openId        String   // TikTok's stable user identifier for the account
+  username      String?  // display handle at time of connection, e.g. "kengenkenya"
+  accessToken   String
+  refreshToken  String
+  expiresAt     DateTime
+  scope         String   // space-separated granted scopes
+  connectedById String?
+  connectedBy   User?    @relation(fields: [connectedById], references: [id])
+  connectedAt   DateTime @default(now())
+}

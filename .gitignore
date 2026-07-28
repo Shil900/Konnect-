@@ -1,0 +1,35 @@
+# Leftover renamed git dirs from sandbox permission workarounds during
+# this build -- never meant to be tracked, just hadn't been cleaned up.
+.git-broken*/
+
+# Dependencies
+node_modules/
+
+# Next.js build output
+.next/
+out/
+
+# Env files -- never commit real secrets/credentials
+.env
+.env.local
+.env.*.local
+
+# Local SQLite database (dev only -- production uses Postgres via DATABASE_URL)
+prisma/dev.db
+prisma/dev.db-journal
+
+# User-uploaded content -- belongs on a persistent volume in production,
+# not in version control
+public/uploads/*
+!public/uploads/.gitkeep
+
+# TypeScript build info
+*.tsbuildinfo
+
+# OS/editor cruft
+.DS_Store
+*.log
+npm-debug.log*
+
+# Prisma generated client (regenerated via `prisma generate`, never hand-edited)
+node_modules/.prisma/
