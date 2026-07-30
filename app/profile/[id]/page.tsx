@@ -196,6 +196,7 @@ export default async function ProfilePage({
               key={post.id}
               postId={post.id}
               authorName={user.name}
+              authorTitle={user.title}
               authorInitials={user.avatarInitials ?? "?"}
               authorAvatarUrl={user.avatarUrl}
               timestamp={timeAgo(post.createdAt)}

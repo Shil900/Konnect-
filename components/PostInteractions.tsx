@@ -104,6 +104,18 @@ export default function PostInteractions({
         </div>
       )}
 
+      {mediaUrl && mediaType === "youtube" && (
+        <div className="mb-3 aspect-video w-full rounded-2xl overflow-hidden border border-gray-100 bg-black">
+          <iframe
+            src={mediaUrl}
+            title="Video"
+            className="w-full h-full"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+            allowFullScreen
+          />
+        </div>
+      )}
+
       {mediaUrl && mediaType === "pdf" && (
         <a
           href={mediaUrl}

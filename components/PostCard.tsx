@@ -14,6 +14,7 @@ type PostCardProps = {
   postId: string;
   authorId?: string;
   authorName: string;
+  authorTitle?: string | null;
   authorInitials: string;
   authorAvatarUrl?: string | null;
   timestamp: string;
@@ -43,6 +44,7 @@ export default function PostCard({
   postId,
   authorId,
   authorName,
+  authorTitle,
   authorInitials,
   authorAvatarUrl,
   timestamp,
@@ -77,13 +79,17 @@ export default function PostCard({
             ) : (
               <p className="font-semibold text-[15px]">{authorName}</p>
             )}
-            <span className="text-gray-400 text-sm">· {timestamp}</span>
             {badge.label && (
               <span className={`text-xs px-2 py-0.5 rounded-full font-medium shrink-0 ${badge.className}`}>
                 {badge.label}
               </span>
             )}
           </div>
+          <p className="text-xs text-gray-400 truncate">
+            {authorTitle && <span>{authorTitle}</span>}
+            {authorTitle && " · "}
+            {timestamp}
+          </p>
         </div>
         <PostMenu postId={postId} authorId={authorId} />
       </div>

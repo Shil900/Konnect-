@@ -121,6 +121,7 @@ export default async function GroupPage({
                   postId={post.id}
                   authorId={post.author.id}
                   authorName={post.author.name}
+                  authorTitle={post.author.title}
                   authorInitials={post.author.avatarInitials ?? "?"}
                   authorAvatarUrl={post.author.avatarUrl}
                   timestamp={timeAgo(post.createdAt)}

@@ -16,6 +16,7 @@ const CSP = [
   "img-src 'self' data: blob: https:",
   "media-src 'self' blob:",
   "connect-src 'self' https://open.tiktokapis.com https://www.tiktok.com wss: ws:",
+  "frame-src https://www.youtube-nocookie.com",
   "frame-ancestors 'none'",
 ].join("; ");
 
