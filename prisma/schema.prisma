@@ -168,6 +168,11 @@ model User {
   courseProgress    CourseProgress[]
   ideas             Idea[]
   ideaVotes         IdeaVote[]
+
+  fleetVehiclesCreated  Vehicle[] @relation("fleetVehicleCreator")
+  fleetDriversCreated   Driver[]  @relation("fleetDriverCreator")
+  fleetManagersCreated  Manager[] @relation("fleetManagerCreator")
+  fleetFuelLogsRecorded FuelLog[] @relation("fleetFuelRecorder")
 }
 
 model Post {
@@ -869,4 +874,99 @@ model TikTokConnection {
   connectedById String?
   connectedBy   User?    @relation(fields: [connectedById], references: [id])
   connectedAt   DateTime @default(now())
+}
+
+// ---------------------------------------------------------------------
+// Transport fleet management. Vehicles, drivers, and fleet management
+// staff are each their own directory (any signed-in employee can add or
+// update an entry -- there's no separate approval step, same
+// self-service spirit as Documents/Articles), and fuel fills are logged
+// per vehicle as they happen. The dashboard (app/fleet/page.tsx) never
+// stores a precomputed total -- it derives every month-end figure (fuel
+// spend, liters, cost/vehicle, fleet efficiency) live from FuelLog rows
+// filtered to the selected month, so it's always correct for whatever
+// month you're looking at, past or present.
+// ---------------------------------------------------------------------
+model Vehicle {
+  id                String    @id @default(cuid())
+  regNumber         String    @unique // number plate, e.g. "KDA 123A"
+  make              String
+  model             String
+  year              Int?
+  type              String?   // Truck | Bus | Van | Pickup | Trailer | Car | Motorcycle
+  capacityTons      Float?
+  status            String    @default("active") // active | maintenance | inactive
+  // Latest known reading (km) -- kept in sync from the most recent fuel
+  // log's odometerReading when one is supplied, so the vehicle list can
+  // show current mileage without re-aggregating fuel logs every time.
+  odometer          Float     @default(0)
+  assignedDriverId  String?
+  assignedDriver    Driver?   @relation(fields: [assignedDriverId], references: [id])
+  notes             String?
+  createdById       String
+  createdBy         User      @relation("fleetVehicleCreator", fields: [createdById], references: [id])
+  createdAt         DateTime  @default(now())
+
+  fuelLogs          FuelLog[]
+}
+
+model Driver {
+  id            String    @id @default(cuid())
+  name          String
+  licenseNumber String    @unique
+  licenseClass  String?
+  licenseExpiry DateTime?
+  phone         String?
+  email         String?
+  address       String?
+  status        String    @default("active") // active | inactive | suspended
+  hireDate      DateTime?
+  photoUrl      String?
+  notes         String?
+  createdById   String
+  createdBy     User      @relation("fleetDriverCreator", fields: [createdById], references: [id])
+  createdAt     DateTime  @default(now())
+
+  vehicles      Vehicle[]
+  fuelLogs      FuelLog[]
+}
+
+// Fleet management staff directory (fleet managers, transport officers,
+// operations supervisors) -- deliberately its own record rather than
+// reusing User.isAdmin, since running the fleet day-to-day and having
+// system-admin rights on the whole app are different things.
+model Manager {
+  id          String   @id @default(cuid())
+  name        String
+  position    String?  // Fleet Manager | Transport Officer | Operations Manager | Logistics Coordinator
+  department  String?
+  phone       String?
+  email       String?
+  employeeId  String?  @unique
+  status      String   @default("active") // active | inactive
+  photoUrl    String?
+  notes       String?
+  createdById String
+  createdBy   User     @relation("fleetManagerCreator", fields: [createdById], references: [id])
+  createdAt   DateTime @default(now())
+}
+
+model FuelLog {
+  id              String   @id @default(cuid())
+  vehicleId       String
+  vehicle         Vehicle  @relation(fields: [vehicleId], references: [id])
+  driverId        String?
+  driver          Driver?  @relation(fields: [driverId], references: [id])
+  date            DateTime
+  liters          Float
+  pricePerLiter   Float
+  // Stored rather than derived purely so a later pricePerLiter correction
+  // never silently redefines a month that's already closed out.
+  totalCost       Float
+  odometerReading Float?
+  station         String?
+  notes           String?
+  recordedById    String
+  recordedBy      User     @relation("fleetFuelRecorder", fields: [recordedById], references: [id])
+  createdAt       DateTime @default(now())
 }

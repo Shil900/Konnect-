@@ -16,6 +16,7 @@ import {
   LightbulbIcon,
   GraduationCapIcon,
   ProfileIcon,
+  TruckIcon,
 } from "./icons";
 
 // Explore sits right after Home -- it's a digest of every other feed
@@ -38,6 +39,7 @@ export default async function Nav() {
     { href: "/directory", label: "Directory", mobileLabel: "Directory", Icon: DirectoryIcon },
     { href: "/events", label: "Events", mobileLabel: "Events", Icon: CalendarIcon },
     { href: "/training", label: "Learning", mobileLabel: "Learning", Icon: GraduationCapIcon },
+    { href: "/fleet", label: "Fleet", mobileLabel: "Fleet", Icon: TruckIcon },
     { href: "/articles", label: "News & Articles", mobileLabel: "News", Icon: NewsIcon },
     { href: "/ideas", label: "Innovation Ideas", mobileLabel: "Ideas", Icon: LightbulbIcon },
     { href: `/profile/${userId ?? ""}`, label: "Profile", mobileLabel: "Profile", Icon: ProfileIcon },

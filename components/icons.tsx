@@ -237,3 +237,27 @@ export function TrashIcon({ size = 22, className }: IconProps) {
     </svg>
   );
 }
+
+// Truck cab + cargo box -- fleet management's nav icon.
+export function TruckIcon({ size = 22, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" className={className} {...base}>
+      <path d="M2 7h11v10H2z" />
+      <path d="M13 10h4l4 3.2V17h-8z" />
+      <circle cx="6.5" cy="18.5" r="1.8" />
+      <circle cx="16.5" cy="18.5" r="1.8" />
+    </svg>
+  );
+}
+
+// A fuel pump nozzle -- used for the fuel management pages.
+export function FuelIcon({ size = 22, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" className={className} {...base}>
+      <path d="M4 21V5a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v16" />
+      <path d="M3 21h10" />
+      <path d="M12 10h2.5l3 2.5V18a1.3 1.3 0 0 1-2.6 0v-3.2a1 1 0 0 0-1-1H14" />
+      <path d="M6 8h4" />
+    </svg>
+  );
+}
