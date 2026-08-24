@@ -59,6 +59,9 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     data.status = body.status;
   }
   if (body.odometer !== undefined) data.odometer = Number(body.odometer);
+  if (body.nextServiceOdometer !== undefined) {
+    data.nextServiceOdometer = body.nextServiceOdometer ? Number(body.nextServiceOdometer) : null;
+  }
   if (body.assignedDriverId !== undefined) data.assignedDriverId = body.assignedDriverId || null;
   if (body.notes !== undefined) data.notes = body.notes || null;
 

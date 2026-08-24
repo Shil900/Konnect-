@@ -173,6 +173,16 @@ model User {
   fleetDriversCreated   Driver[]  @relation("fleetDriverCreator")
   fleetManagersCreated  Manager[] @relation("fleetManagerCreator")
   fleetFuelLogsRecorded FuelLog[] @relation("fleetFuelRecorder")
+
+  // A logged-in account can be "linked" to one Management profile (see
+  // Manager.userId below) -- that's what lets requireFleetManager() treat
+  // them as real fleet/transport-office staff for opening, closing, and
+  // confirming E-Tickets, rather than everyone with an account.
+  fleetManagerProfile     Manager?       @relation("managerUser")
+  eTicketsOpened          ETicket[]      @relation("eTicketOpener")
+  eTicketsClosed          ETicket[]      @relation("eTicketCloser")
+  eTicketEntriesSubmitted ETicketEntry[] @relation("eTicketEntrySubmitter")
+  eTicketEntriesConfirmed ETicketEntry[] @relation("eTicketEntryConfirmer")
 }
 
 model Post {
@@ -897,9 +907,14 @@ model Vehicle {
   capacityTons      Float?
   status            String    @default("active") // active | maintenance | inactive
   // Latest known reading (km) -- kept in sync from the most recent fuel
-  // log's odometerReading when one is supplied, so the vehicle list can
-  // show current mileage without re-aggregating fuel logs every time.
+  // log's odometerReading (or E-Ticket entry's speedo reading) when one
+  // is supplied, so the vehicle list can show current mileage without
+  // re-aggregating fuel logs/tickets every time.
   odometer          Float     @default(0)
+  // Odometer reading at which the next scheduled service falls due --
+  // set/updated whenever a service happens, so "km to next service"
+  // (see app/fleet/reports/page.tsx) is just nextServiceOdometer - odometer.
+  nextServiceOdometer Float?
   assignedDriverId  String?
   assignedDriver    Driver?   @relation(fields: [assignedDriverId], references: [id])
   notes             String?
@@ -908,6 +923,7 @@ model Vehicle {
   createdAt         DateTime  @default(now())
 
   fuelLogs          FuelLog[]
+  eTickets          ETicket[]
 }
 
 model Driver {
@@ -929,6 +945,8 @@ model Driver {
 
   vehicles      Vehicle[]
   fuelLogs      FuelLog[]
+  eTicketSlots  ETicketDriver[]
+  eTicketEntries ETicketEntry[]
 }
 
 // Fleet management staff directory (fleet managers, transport officers,
@@ -949,6 +967,14 @@ model Manager {
   createdById String
   createdBy   User     @relation("fleetManagerCreator", fields: [createdById], references: [id])
   createdAt   DateTime @default(now())
+
+  // Optionally links this profile to a real login account -- e.g. the
+  // person who is KenGen's Transport Officer signs in and their account
+  // gets tied to this Manager record, so requireFleetManager() can grant
+  // them the "open/close E-Ticket, confirm journey entries" actions the
+  // physical work ticket process reserves for the transport office.
+  userId String? @unique
+  user   User?   @relation("managerUser", fields: [userId], references: [id])
 }
 
 model FuelLog {
@@ -969,4 +995,128 @@ model FuelLog {
   recordedById    String
   recordedBy      User     @relation("fleetFuelRecorder", fields: [recordedById], references: [id])
   createdAt       DateTime @default(now())
+}
+
+// ---------------------------------------------------------------------
+// E-Ticket -- the digital equivalent of KenGen's paper "Transport - Daily
+// Work Ticket". One ticket covers one vehicle for roughly a month: the
+// transport office opens it (assigns drivers + authorizing officers),
+// drivers log each journey against it as ETicketEntry rows, the transport
+// office confirms those lines as they come in, and closes the ticket at
+// month end. previousTicketId chains it to the vehicle's prior ticket,
+// same as the paper form's "PREVIOUS W.T. NO." field -- set automatically
+// from the vehicle's last ticket rather than typed in, so the chain can't
+// drift. Every month-end total (mileage per cost centre/vehicle, driving
+// hours per driver, fleet utilisation -- see app/fleet/reports/page.tsx)
+// is derived live from ETicketEntry rows, not stored on the ticket.
+// ---------------------------------------------------------------------
+model ETicket {
+  id         String   @id @default(cuid())
+  serialNo   String   @unique // e.g. "WT-000149" -- auto-generated, matches the paper book's pre-printed serial in spirit
+  department String
+  ticketNo   String
+  section    String   @default("Transport")
+  vehicleId  String
+  vehicle    Vehicle  @relation(fields: [vehicleId], references: [id])
+  area       String?
+  district   String?
+  status     String   @default("open") // open | closed
+
+  // Odometer reading at the moment this ticket was opened -- the
+  // baseline the first journey entry's kilometresOfJourney is measured
+  // from (see /api/fleet/eticket/[id]/entries).
+  startingOdometer Float
+
+  previousTicketId String?
+  previousTicket   ETicket?  @relation("ticketChain", fields: [previousTicketId], references: [id])
+  nextTickets      ETicket[] @relation("ticketChain")
+
+  openedById String
+  openedBy   User     @relation("eTicketOpener", fields: [openedById], references: [id])
+  openedAt   DateTime @default(now())
+  closedById String?
+  closedBy   User?    @relation("eTicketCloser", fields: [closedById], references: [id])
+  closedAt   DateTime?
+  notes      String?
+
+  drivers     ETicketDriver[]
+  authorizers ETicketAuthorizer[]
+  entries     ETicketEntry[]
+}
+
+// A numbered driver slot on the ticket (the paper form lists up to 10,
+// "Driver's No" 1-10) -- journey entries reference the slot the same way
+// the paper form's column (2) does.
+model ETicketDriver {
+  id        String  @id @default(cuid())
+  eTicketId String
+  eTicket   ETicket @relation(fields: [eTicketId], references: [id])
+  driverId  String
+  driver    Driver  @relation(fields: [driverId], references: [id])
+  slotNo    Int
+
+  @@unique([eTicketId, slotNo])
+  @@unique([eTicketId, driverId])
+}
+
+// The staff recorded on the ticket as authorized to approve journeys on
+// it (paper form's "Staff Number, Name and Designation of Authorizing
+// Officer" table) -- a typed name stands in for the paper form's
+// specimen signature.
+model ETicketAuthorizer {
+  id          String  @id @default(cuid())
+  eTicketId   String
+  eTicket     ETicket @relation(fields: [eTicketId], references: [id])
+  staffNumber String?
+  name        String
+  designation String?
+}
+
+// One journey/day row -- mirrors columns (1)-(15) of the paper Daily Work
+// Ticket. Submitted by whoever's filling it in (a driver, or on their
+// behalf); confirmed is the transport office's sign-off on that line
+// (paper form step: "Transport officer confirms data and updates
+// e-ticket line").
+model ETicketEntry {
+  id        String   @id @default(cuid())
+  eTicketId String
+  eTicket   ETicket  @relation(fields: [eTicketId], references: [id])
+  date      DateTime
+
+  driverId String?
+  driver   Driver? @relation(fields: [driverId], references: [id])
+
+  journeyDetails String // route, e.g. "Turkwel - Kitale - Turkwel"
+  authorizedBy   String? // typed name(s) of who authorized the journey
+
+  oilDrawn  Float?
+  fuelDrawn Float?
+  lpoNo     String?
+
+  // "HH:MM" 24h strings (not free text) so driving hours can actually be
+  // totaled per driver for the monthly report, rather than guessed at
+  // from handwriting like "0830hrs" / "6:45am" on the paper form.
+  timeOut String?
+  timeIn  String?
+
+  // speedoReadingEnd is what's typed in; kilometresOfJourney is computed
+  // server-side as speedoReadingEnd minus the ticket's last known
+  // reading (previous entry, or startingOdometer for the first one) --
+  // see /api/fleet/eticket/[id]/entries -- so per-vehicle/cost-centre
+  // mileage totals always add up cleanly.
+  speedoReadingEnd    Float
+  kilometresOfJourney Float
+
+  costCentre String?
+  workflowNo String?
+  postingNo  String?
+
+  submittedById String
+  submittedBy   User     @relation("eTicketEntrySubmitter", fields: [submittedById], references: [id])
+  submittedAt   DateTime @default(now())
+
+  confirmed     Boolean   @default(false)
+  confirmedById String?
+  confirmedBy   User?     @relation("eTicketEntryConfirmer", fields: [confirmedById], references: [id])
+  confirmedAt   DateTime?
 }

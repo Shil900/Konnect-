@@ -18,6 +18,7 @@ type Vehicle = {
   capacityTons: number | null;
   status: string;
   odometer: number;
+  nextServiceOdometer: number | null;
   assignedDriverId: string | null;
   notes: string | null;
 };
@@ -37,6 +38,7 @@ export default function NewVehicleForm({ drivers, vehicle }: { drivers: DriverOp
   const [capacityTons, setCapacityTons] = useState(vehicle?.capacityTons?.toString() ?? "");
   const [status, setStatus] = useState(vehicle?.status ?? "active");
   const [odometer, setOdometer] = useState(vehicle?.odometer?.toString() ?? "0");
+  const [nextServiceOdometer, setNextServiceOdometer] = useState(vehicle?.nextServiceOdometer?.toString() ?? "");
   const [assignedDriverId, setAssignedDriverId] = useState(vehicle?.assignedDriverId ?? "");
   const [notes, setNotes] = useState(vehicle?.notes ?? "");
   const [error, setError] = useState<string | null>(null);
@@ -60,6 +62,7 @@ export default function NewVehicleForm({ drivers, vehicle }: { drivers: DriverOp
           capacityTons: capacityTons || undefined,
           status,
           odometer: odometer || 0,
+          nextServiceOdometer: nextServiceOdometer || null,
           assignedDriverId: assignedDriverId || null,
           notes: notes.trim() || undefined,
         }),
@@ -171,6 +174,19 @@ export default function NewVehicleForm({ drivers, vehicle }: { drivers: DriverOp
               className="w-full border border-gray-200 rounded-md px-3 py-2 text-sm"
             />
           </div>
+        </div>
+
+        <div>
+          <label className="text-sm text-gray-600 block mb-1">Next service due at (km, optional)</label>
+          <input
+            type="number"
+            step="0.1"
+            placeholder="e.g. 300000"
+            value={nextServiceOdometer}
+            onChange={(e) => setNextServiceOdometer(e.target.value)}
+            className="w-full border border-gray-200 rounded-md px-3 py-2 text-sm"
+          />
+          <p className="text-xs text-gray-400 mt-1">Powers the "km to next service" report</p>
         </div>
 
         <div className="grid grid-cols-2 gap-3">

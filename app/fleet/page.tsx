@@ -4,7 +4,7 @@ import Link from "next/link";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import Nav from "@/components/Nav";
-import { TruckIcon, ProfileIcon, GearIcon, FuelIcon } from "@/components/icons";
+import { TruckIcon, ProfileIcon, GearIcon, FuelIcon, DocumentIcon, NewsIcon } from "@/components/icons";
 import { resolveMonth, recentMonths, formatKES, formatLiters } from "@/lib/fleetMonth";
 
 // The fleet dashboard is a pure read model -- every figure here is
@@ -120,7 +120,7 @@ export default async function FleetDashboardPage({
         </div>
 
         {/* Quick links */}
-        <div className="grid grid-cols-4 gap-2 mb-4">
+        <div className="grid grid-cols-3 gap-2 mb-4">
           <Link href="/fleet/vehicles" className="bg-white border border-gray-200 rounded-2xl p-3 flex flex-col items-center gap-1.5 hover:shadow-sm transition-shadow">
             <TruckIcon size={18} className="text-[#3B2E8C]" />
             <span className="text-xs font-medium">Vehicles</span>
@@ -136,6 +136,14 @@ export default async function FleetDashboardPage({
           <Link href="/fleet/fuel" className="bg-white border border-gray-200 rounded-2xl p-3 flex flex-col items-center gap-1.5 hover:shadow-sm transition-shadow">
             <FuelIcon size={18} className="text-red-500" />
             <span className="text-xs font-medium">Fuel</span>
+          </Link>
+          <Link href="/fleet/eticket" className="bg-white border border-gray-200 rounded-2xl p-3 flex flex-col items-center gap-1.5 hover:shadow-sm transition-shadow">
+            <DocumentIcon size={18} className="text-[#3B2E8C]" />
+            <span className="text-xs font-medium">E-Tickets</span>
+          </Link>
+          <Link href="/fleet/reports" className="bg-white border border-gray-200 rounded-2xl p-3 flex flex-col items-center gap-1.5 hover:shadow-sm transition-shadow">
+            <NewsIcon size={18} className="text-gray-600" />
+            <span className="text-xs font-medium">Reports</span>
           </Link>
         </div>
 

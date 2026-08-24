@@ -86,6 +86,14 @@ export default async function VehicleDetailPage({ params }: { params: { id: stri
               <p className="font-medium">{vehicle.odometer.toLocaleString("en-KE")} km</p>
             </div>
             <div>
+              <p className="text-xs text-gray-400">Next service</p>
+              <p className="font-medium">
+                {vehicle.nextServiceOdometer
+                  ? `${Math.max(0, vehicle.nextServiceOdometer - vehicle.odometer).toLocaleString("en-KE")} km away`
+                  : "—"}
+              </p>
+            </div>
+            <div>
               <p className="text-xs text-gray-400">Assigned driver</p>
               {vehicle.assignedDriver ? (
                 <Link href={`/fleet/drivers/${vehicle.assignedDriver.id}`} className="font-medium text-[#3B2E8C] hover:underline">

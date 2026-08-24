@@ -48,6 +48,7 @@ export async function POST(req: NextRequest) {
       capacityTons: body.capacityTons ? Number(body.capacityTons) : null,
       status: ["active", "maintenance", "inactive"].includes(body.status) ? body.status : "active",
       odometer: body.odometer ? Number(body.odometer) : 0,
+      nextServiceOdometer: body.nextServiceOdometer ? Number(body.nextServiceOdometer) : null,
       assignedDriverId: body.assignedDriverId || null,
       notes: body.notes || null,
       createdById: userId,

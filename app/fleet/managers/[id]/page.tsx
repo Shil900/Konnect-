@@ -5,6 +5,7 @@ import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import Nav from "@/components/Nav";
 import FleetDeleteButton from "@/components/FleetDeleteButton";
+import ManagerLinkButton from "@/components/ManagerLinkButton";
 
 const statusStyle: Record<string, string> = {
   active: "bg-emerald-50 text-emerald-600",
@@ -76,6 +77,16 @@ export default async function ManagerDetailPage({ params }: { params: { id: stri
           </div>
 
           {manager.notes && <p className="text-sm text-gray-600 mt-4 border-t border-gray-100 pt-3">{manager.notes}</p>}
+
+          <div className="mt-4 border-t border-gray-100 pt-3">
+            <p className="text-xs text-gray-400 mb-1.5">Login account</p>
+            <ManagerLinkButton
+              managerId={manager.id}
+              linkedToMe={manager.userId === userId}
+              linkedToSomeoneElse={Boolean(manager.userId) && manager.userId !== userId}
+              canUnlink={Boolean(me?.isAdmin)}
+            />
+          </div>
         </div>
       </main>
     </div>
